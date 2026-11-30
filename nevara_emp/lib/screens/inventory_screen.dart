@@ -35,6 +35,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
   void initState() {
     super.initState();
     _repository.addListener(_onRepositoryUpdated);
+    // Pedir inventario a Supabase esperando el Future al iniciar la pantalla
+    _repository.fetchInventory();
   }
 
   @override
@@ -72,8 +74,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
     });
   }
 
-  void _handleSellUnit(InventoryItem item) {
-    final success = _repository.decrementUnit(item.id);
+  Future<void> _handleSellUnit(InventoryItem item) async {
+    final success = await _repository.decrementUnit(item.id);
+    if (!mounted) return;
     if (success) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -94,8 +97,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
   }
 
-  void _handleAddUnit(InventoryItem item) {
-    _repository.incrementUnit(item.id);
+  Future<void> _handleAddUnit(InventoryItem item) async {
+    await _repository.incrementUnit(item.id);
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Existencia agregada: +1 ${item.unit} a ${item.name}'),
@@ -115,6 +119,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final passwordController =
         TextEditingController(text: UserSession.currentPassword);
     bool obscurePassword = true;
+    bool isSubmitting = false;
     String? errorMessage;
 
     showDialog(
@@ -487,78 +492,99 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       style: TextStyle(color: secondaryTextColor)),
                 ),
                 ElevatedButton(
-                  onPressed: () {
-                    final qtyText = qtyController.text.trim();
-                    final qty = int.tryParse(qtyText);
-                    if (qty == null || qty <= 0) {
-                      setDialogState(() {
-                        errorMessage =
-                            'Ingrese una cantidad válida mayor a cero.';
-                      });
-                      return;
-                    }
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          final qtyText = qtyController.text.trim();
+                          final qty = int.tryParse(qtyText);
+                          if (qty == null || qty <= 0) {
+                            setDialogState(() {
+                              errorMessage =
+                                  'Ingrese una cantidad válida mayor a cero.';
+                            });
+                            return;
+                          }
 
-                    if (!isAddition && qty > item.totalAvailable) {
-                      setDialogState(() {
-                        errorMessage =
-                            'La cantidad a retirar ($qty) supera la existencia disponible (${item.totalAvailable} ${item.unit}). No se permite existencia negativa.';
-                      });
-                      return;
-                    }
+                          if (!isAddition && qty > item.totalAvailable) {
+                            setDialogState(() {
+                              errorMessage =
+                                  'La cantidad a retirar ($qty) supera la existencia disponible (${item.totalAvailable} ${item.unit}). No se permite existencia negativa.';
+                            });
+                            return;
+                          }
 
-                    final nickname = nicknameController.text.trim();
-                    final password = passwordController.text.trim();
+                          final nickname = nicknameController.text.trim();
+                          final password = passwordController.text.trim();
 
-                    if (nickname.isEmpty || password.isEmpty) {
-                      setDialogState(() {
-                        errorMessage =
-                            'Debe ingresar el nickname y contraseña para autorizar el ajuste.';
-                      });
-                      return;
-                    }
+                          if (nickname.isEmpty || password.isEmpty) {
+                            setDialogState(() {
+                              errorMessage =
+                                  'Debe ingresar el nickname y contraseña para autorizar el ajuste.';
+                            });
+                            return;
+                          }
 
-                    final isValid = UserSession.validateNicknameCredentials(
-                        nickname, password);
-                    if (!isValid) {
-                      setDialogState(() {
-                        errorMessage =
-                            'Credenciales incorrectas. Verifique el nickname y la contraseña del empleado en sesión.';
-                      });
-                      return;
-                    }
+                          final isValid = UserSession.validateNicknameCredentials(
+                              nickname, password);
+                          if (!isValid) {
+                            setDialogState(() {
+                              errorMessage =
+                                  'Credenciales incorrectas. Verifique el nickname y la contraseña del empleado en sesión.';
+                            });
+                            return;
+                          }
 
-                    final success = _repository.adjustStock(
-                      id: item.id,
-                      quantity: qty,
-                      isAddition: isAddition,
-                    );
+                          final navigator = Navigator.of(ctx);
+                          final messenger = ScaffoldMessenger.of(context);
 
-                    if (!success) {
-                      setDialogState(() {
-                        errorMessage =
-                            'No fue posible aplicar el ajuste de inventario.';
-                      });
-                      return;
-                    }
+                          setDialogState(() {
+                            isSubmitting = true;
+                            errorMessage = null;
+                          });
 
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          isAddition
-                              ? 'Ajuste aplicado: +$qty ${item.unit} agregadas a "${item.name}".'
-                              : 'Ajuste aplicado: -$qty ${item.unit} retiradas de "${item.name}".',
-                        ),
-                        backgroundColor: emeraldBrand,
-                        duration: const Duration(seconds: 3),
-                      ),
-                    );
-                  },
+                          // Pedir y esperar actualización en Supabase (Future)
+                          final success = await _repository.adjustStock(
+                            id: item.id,
+                            quantity: qty,
+                            isAddition: isAddition,
+                          );
+
+                          if (!success) {
+                            setDialogState(() {
+                              isSubmitting = false;
+                              errorMessage =
+                                  'No fue posible aplicar el ajuste de inventario.';
+                            });
+                            return;
+                          }
+
+                          navigator.pop();
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                isAddition
+                                    ? 'Ajuste aplicado: +$qty ${item.unit} agregadas a "${item.name}".'
+                                    : 'Ajuste aplicado: -$qty ${item.unit} retiradas de "${item.name}".',
+                              ),
+                              backgroundColor: emeraldBrand,
+                              duration: const Duration(seconds: 3),
+                            ),
+                          );
+                        },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: emeraldBrand,
                     foregroundColor: Colors.white,
                   ),
-                  child: const Text('Confirmar Ajuste'),
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Confirmar Ajuste'),
                 ),
               ],
             );
