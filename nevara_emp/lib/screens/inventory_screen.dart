@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:nevara_emp/models/inventory_item.dart';
 import 'package:nevara_emp/models/inventory_repository.dart';
+import 'package:nevara_emp/models/user_session.dart';
 import 'package:nevara_emp/pages/inventory_page.dart';
 
 /// Screen presenting the store inventory management module.
@@ -104,24 +105,17 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 
-  void _showAddProductDialog() {
-    final nameController = TextEditingController();
-    final barcodeController = TextEditingController();
-    final warehouseController = TextEditingController(text: '10');
-    final displayController = TextEditingController(text: '10');
-    String selectedCategory = 'Frutas y Verduras';
-    String selectedUnit = 'un';
-
-    final categories = [
-      'Frutas y Verduras',
-      'Lácteos',
-      'Carnes',
-      'Granos y Abarrotes',
-      'Panadería',
-      'Aseo y Limpieza',
-    ];
-
-    final units = ['un', 'kg', 'g', 'litro', 'paquete'];
+  /// Opens the formal inventory adjustment flow per spec F-01:
+  /// Specifies addition/withdrawal, quantity, and validates employee identity via nickname and password.
+  void _showAdjustStockDialog(InventoryItem item, {bool initialIsAddition = true}) {
+    bool isAddition = initialIsAddition;
+    final qtyController = TextEditingController(text: '1');
+    final nicknameController =
+        TextEditingController(text: UserSession.currentUsername);
+    final passwordController =
+        TextEditingController(text: UserSession.currentPassword);
+    bool obscurePassword = true;
+    String? errorMessage;
 
     showDialog(
       context: context,
@@ -136,14 +130,16 @@ class _InventoryScreenState extends State<InventoryScreen> {
               ),
               title: const Row(
                 children: [
-                  Icon(Icons.add_box_rounded, color: activeGreen),
+                  Icon(Icons.tune_rounded, color: activeGreen),
                   SizedBox(width: 8),
-                  Text(
-                    'Agregar Nuevo Producto',
-                    style: TextStyle(
-                      color: primaryTextColor,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      'Modificar inventario',
+                      style: TextStyle(
+                        color: primaryTextColor,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],
@@ -153,148 +149,252 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextField(
-                      controller: nameController,
-                      style: const TextStyle(color: primaryTextColor),
-                      decoration: InputDecoration(
-                        labelText: 'Nombre del producto',
-                        labelStyle: const TextStyle(color: secondaryTextColor),
-                        hintText: 'ej. Aguacate Hass',
-                        hintStyle: const TextStyle(color: Color(0xFF64748B)),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: darkBorderColor),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: activeGreen),
-                        ),
+                    // Product Summary Header
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: darkCardColor,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: darkBorderColor),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            style: const TextStyle(
+                              color: primaryTextColor,
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Código: ${item.barcode} | Categoría: ${item.category}',
+                            style: const TextStyle(
+                              color: secondaryTextColor,
+                              fontSize: 11,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Text(
+                                'Existencia disponible actual: ',
+                                style: TextStyle(
+                                    color: secondaryTextColor, fontSize: 12),
+                              ),
+                              Text(
+                                '${item.totalAvailable} ${item.unit}',
+                                style: TextStyle(
+                                  color: item.totalAvailable > 0
+                                      ? activeGreen
+                                      : dangerCoral,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
+
+                    // Selector: Agregar o Retirar
+                    const Text(
+                      'Operación de ajuste:',
+                      style: TextStyle(
+                        color: secondaryTextColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              setDialogState(() {
+                                isAddition = true;
+                                errorMessage = null;
+                              });
+                            },
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: isAddition
+                                    ? emeraldBrand.withValues(alpha: 0.25)
+                                    : darkCardColor,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: isAddition
+                                      ? activeGreen
+                                      : darkBorderColor,
+                                  width: isAddition ? 1.5 : 1.0,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.add,
+                                      size: 16,
+                                      color: isAddition
+                                          ? activeGreen
+                                          : secondaryTextColor),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Agregar',
+                                    style: TextStyle(
+                                      color: isAddition
+                                          ? activeGreen
+                                          : secondaryTextColor,
+                                      fontWeight: isAddition
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              setDialogState(() {
+                                isAddition = false;
+                                errorMessage = null;
+                              });
+                            },
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: !isAddition
+                                    ? dangerCoral.withValues(alpha: 0.2)
+                                    : darkCardColor,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: !isAddition
+                                      ? dangerCoral
+                                      : darkBorderColor,
+                                  width: !isAddition ? 1.5 : 1.0,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.remove,
+                                      size: 16,
+                                      color: !isAddition
+                                          ? dangerCoral
+                                          : secondaryTextColor),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Retirar',
+                                    style: TextStyle(
+                                      color: !isAddition
+                                          ? dangerCoral
+                                          : secondaryTextColor,
+                                      fontWeight: !isAddition
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Cantidad
                     TextField(
-                      controller: barcodeController,
+                      controller: qtyController,
                       keyboardType: TextInputType.number,
                       style: const TextStyle(color: primaryTextColor),
                       decoration: InputDecoration(
-                        labelText: 'Código de barras',
-                        labelStyle: const TextStyle(color: secondaryTextColor),
-                        hintText: 'ej. 7701234567890',
+                        labelText:
+                            'Cantidad a ${isAddition ? "agregar" : "retirar"} (${item.unit})',
+                        labelStyle: const TextStyle(
+                            color: secondaryTextColor, fontSize: 13),
+                        hintText: 'ej. 5',
                         hintStyle: const TextStyle(color: Color(0xFF64748B)),
+                        prefixIcon: Icon(
+                          isAddition
+                              ? Icons.arrow_upward_rounded
+                              : Icons.arrow_downward_rounded,
+                          color: isAddition ? activeGreen : dangerCoral,
+                          size: 18,
+                        ),
+                        filled: true,
+                        fillColor: darkCardColor,
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(8),
                           borderSide: const BorderSide(color: darkBorderColor),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: activeGreen),
+                          borderSide: BorderSide(
+                              color: isAddition ? activeGreen : dangerCoral),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 16),
+
+                    // Verificación de Identidad del Empleado (Nickname y Contraseña)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.black38,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: darkBorderColor),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Row(
                             children: [
-                              const Text(
-                                'Categoría:',
+                              Icon(Icons.security_rounded,
+                                  size: 16, color: activeGreen),
+                              SizedBox(width: 6),
+                              Text(
+                                'Verificación de Identidad (Empleado)',
                                 style: TextStyle(
-                                    color: secondaryTextColor, fontSize: 11),
-                              ),
-                              const SizedBox(height: 4),
-                              Container(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 10),
-                                decoration: BoxDecoration(
-                                  color: darkCardColor,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: darkBorderColor),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String>(
-                                    value: selectedCategory,
-                                    isExpanded: true,
-                                    dropdownColor: darkSurface,
-                                    style: const TextStyle(
-                                        color: primaryTextColor, fontSize: 13),
-                                    items: categories.map((cat) {
-                                      return DropdownMenuItem(
-                                          value: cat,
-                                          child: Text(cat,
-                                              overflow:
-                                                  TextOverflow.ellipsis));
-                                    }).toList(),
-                                    onChanged: (val) {
-                                      if (val != null) {
-                                        setDialogState(
-                                            () => selectedCategory = val);
-                                      }
-                                    },
-                                  ),
+                                  color: primaryTextColor,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        SizedBox(
-                          width: 90,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Unidad:',
-                                style: TextStyle(
-                                    color: secondaryTextColor, fontSize: 11),
-                              ),
-                              const SizedBox(height: 4),
-                              Container(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 10),
-                                decoration: BoxDecoration(
-                                  color: darkCardColor,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: darkBorderColor),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String>(
-                                    value: selectedUnit,
-                                    isExpanded: true,
-                                    dropdownColor: darkSurface,
-                                    style: const TextStyle(
-                                        color: primaryTextColor, fontSize: 13),
-                                    items: units.map((u) {
-                                      return DropdownMenuItem(
-                                          value: u, child: Text(u));
-                                    }).toList(),
-                                    onChanged: (val) {
-                                      if (val != null) {
-                                        setDialogState(
-                                            () => selectedUnit = val);
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ],
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Ingrese su nickname y contraseña para confirmar que es un empleado autorizado:',
+                            style: TextStyle(
+                                color: secondaryTextColor, fontSize: 11),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: warehouseController,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(color: primaryTextColor),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: nicknameController,
+                            style: const TextStyle(
+                                color: primaryTextColor, fontSize: 13),
                             decoration: InputDecoration(
-                              labelText: 'En Bodega',
+                              labelText: 'Nickname del empleado',
                               labelStyle: const TextStyle(
                                   color: secondaryTextColor, fontSize: 12),
+                              prefixIcon: const Icon(Icons.person_outline,
+                                  size: 18, color: secondaryTextColor),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8),
                                 borderSide:
@@ -307,17 +407,34 @@ class _InventoryScreenState extends State<InventoryScreen> {
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: displayController,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(color: primaryTextColor),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: passwordController,
+                            obscureText: obscurePassword,
+                            style: const TextStyle(
+                                color: primaryTextColor, fontSize: 13),
                             decoration: InputDecoration(
-                              labelText: 'En Exhibición',
+                              labelText: 'Contraseña de confirmación',
                               labelStyle: const TextStyle(
                                   color: secondaryTextColor, fontSize: 12),
+                              prefixIcon: const Icon(Icons.lock_outline,
+                                  size: 18, color: secondaryTextColor),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  size: 18,
+                                  color: secondaryTextColor,
+                                ),
+                                onPressed: () {
+                                  setDialogState(() {
+                                    obscurePassword = !obscurePassword;
+                                  });
+                                },
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8),
                                 borderSide:
@@ -330,9 +447,36 @@ class _InventoryScreenState extends State<InventoryScreen> {
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
+
+                    if (errorMessage != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: dangerCoral.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: dangerCoral.withValues(alpha: 0.5)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline,
+                                size: 16, color: dangerCoral),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                errorMessage!,
+                                style: const TextStyle(
+                                    color: dangerCoral, fontSize: 11),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -344,39 +488,69 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 ),
                 ElevatedButton(
                   onPressed: () {
-                    final name = nameController.text.trim();
-                    if (name.isEmpty) return;
+                    final qtyText = qtyController.text.trim();
+                    final qty = int.tryParse(qtyText);
+                    if (qty == null || qty <= 0) {
+                      setDialogState(() {
+                        errorMessage =
+                            'Ingrese una cantidad válida mayor a cero.';
+                      });
+                      return;
+                    }
 
-                    final barcode = barcodeController.text.trim().isNotEmpty
-                        ? barcodeController.text.trim()
-                        : '770${DateTime.now().millisecondsSinceEpoch.toString().substring(4, 13)}';
+                    if (!isAddition && qty > item.totalAvailable) {
+                      setDialogState(() {
+                        errorMessage =
+                            'La cantidad a retirar ($qty) supera la existencia disponible (${item.totalAvailable} ${item.unit}). No se permite existencia negativa.';
+                      });
+                      return;
+                    }
 
-                    final warehouse =
-                        int.tryParse(warehouseController.text.trim()) ?? 0;
-                    final display =
-                        int.tryParse(displayController.text.trim()) ?? 0;
-                    final total = warehouse + display;
+                    final nickname = nicknameController.text.trim();
+                    final password = passwordController.text.trim();
 
-                    final newItem = InventoryItem(
-                      id: 'PROD-00${_repository.items.length + 1}',
-                      name: name,
-                      barcode: barcode,
-                      category: selectedCategory,
-                      unit: selectedUnit,
-                      totalAvailable: total,
-                      inWarehouse: warehouse,
-                      onDisplay: display,
-                      needsRestock: total <= 20,
+                    if (nickname.isEmpty || password.isEmpty) {
+                      setDialogState(() {
+                        errorMessage =
+                            'Debe ingresar el nickname y contraseña para autorizar el ajuste.';
+                      });
+                      return;
+                    }
+
+                    final isValid = UserSession.validateNicknameCredentials(
+                        nickname, password);
+                    if (!isValid) {
+                      setDialogState(() {
+                        errorMessage =
+                            'Credenciales incorrectas. Verifique el nickname y la contraseña del empleado en sesión.';
+                      });
+                      return;
+                    }
+
+                    final success = _repository.adjustStock(
+                      id: item.id,
+                      quantity: qty,
+                      isAddition: isAddition,
                     );
 
-                    _repository.addProduct(newItem);
-                    Navigator.pop(ctx);
+                    if (!success) {
+                      setDialogState(() {
+                        errorMessage =
+                            'No fue posible aplicar el ajuste de inventario.';
+                      });
+                      return;
+                    }
 
+                    Navigator.pop(ctx);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content:
-                            Text('Producto "$name" agregado al inventario.'),
-                        backgroundColor: darkSurface,
+                        content: Text(
+                          isAddition
+                              ? 'Ajuste aplicado: +$qty ${item.unit} agregadas a "${item.name}".'
+                              : 'Ajuste aplicado: -$qty ${item.unit} retiradas de "${item.name}".',
+                        ),
+                        backgroundColor: emeraldBrand,
+                        duration: const Duration(seconds: 3),
                       ),
                     );
                   },
@@ -384,7 +558,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     backgroundColor: emeraldBrand,
                     foregroundColor: Colors.white,
                   ),
-                  child: const Text('Guardar Producto'),
+                  child: const Text('Confirmar Ajuste'),
                 ),
               ],
             );
@@ -403,7 +577,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       onCategorySelected: _onCategorySelected,
       onSellUnit: _handleSellUnit,
       onAddUnit: _handleAddUnit,
-      onAddProduct: _showAddProductDialog,
+      onAdjustStock: _showAdjustStockDialog,
     );
   }
 }

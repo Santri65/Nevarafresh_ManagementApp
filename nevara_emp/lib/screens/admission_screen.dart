@@ -6,13 +6,13 @@ import 'package:nevara_emp/pages/admission_page.dart';
 
 /// Screen presenting incoming merchandise deliveries (Admisión / Recepción de Mercancía).
 ///
-/// This screen owns the shipments list and the single-employee concurrency
-/// lock. [AdmissionPage] receives the data and reports every user action back
-/// through callbacks.
-///
-/// Enforces single-employee concurrency: only one employee at a time in the store can
-/// process an admission, automatically binds to the logged-in device user, and requires
-/// email confirmation to assume responsibility.
+/// Implements spec F-04:
+/// - Consult scheduled deliveries (code, supplier, expected date/time, items, quantities).
+/// - Single-employee concurrency: only one active admission channel at a time.
+/// - Automatically binds the logged-in employee as receiver.
+/// - Requires verifying nickname, email and password to complete reception.
+/// - Allows releasing turn ("Cancelar / Liberar Turno") returning the delivery to available without completing.
+/// - Registers receiver identity upon successful completion and increments stock.
 class AdmissionScreen extends StatefulWidget {
   const AdmissionScreen({super.key});
 
@@ -32,6 +32,7 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
 
   late List<AdmissionShipment> _shipments;
 
+  String? _activeClaimantNickname;
   String? _activeClaimantEmail;
   String? _activeClaimantName;
   String? _activeShipmentId;
@@ -85,6 +86,7 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
       supplier: 'Distribuidora Carnes del Campo',
       expectedDate: '07/11/2026 10:00',
       status: 'Completada',
+      assignedEmployeeNickname: 'carlos.mendoza',
       assignedEmployeeEmail: 'carlos.mendoza@nevarafresh.com',
       assignedEmployeeName: 'Carlos Andrés Mendoza',
       items: [
@@ -106,26 +108,28 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
     _shipments = List<AdmissionShipment>.from(_initialShipments);
   }
 
-  bool get _isLocked => _activeClaimantEmail != null;
+  bool get _isLocked => _activeClaimantNickname != null;
 
-  bool _isLockedByOther(String currentEmail) {
+  bool _isLockedByOther(String currentNickname) {
     if (!_isLocked) return false;
-    return _activeClaimantEmail?.trim().toLowerCase() !=
-        currentEmail.trim().toLowerCase();
+    return _activeClaimantNickname?.trim().toLowerCase() !=
+        currentNickname.trim().toLowerCase();
   }
 
   /// Claims the admission lock for a specific shipment.
   /// Returns false if already locked by another employee.
   bool _claimAdmission({
     required String shipmentId,
+    required String userNickname,
     required String userEmail,
     required String userName,
   }) {
-    if (_isLockedByOther(userEmail)) {
+    if (_isLockedByOther(userNickname)) {
       return false;
     }
 
     setState(() {
+      _activeClaimantNickname = userNickname;
       _activeClaimantEmail = userEmail;
       _activeClaimantName = userName;
       _activeShipmentId = shipmentId;
@@ -134,6 +138,7 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
       if (index != -1) {
         _shipments[index] = _shipments[index].copyWith(
           status: 'En proceso',
+          assignedEmployeeNickname: userNickname,
           assignedEmployeeEmail: userEmail,
           assignedEmployeeName: userName,
         );
@@ -143,11 +148,12 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
     return true;
   }
 
-  /// Cancels / releases the lock if the employee cancels the reception.
+  /// Cancels / releases the lock if the employee releases or cancels the reception.
   void _releaseClaim(String shipmentId) {
     if (_activeShipmentId != shipmentId) return;
 
     setState(() {
+      _activeClaimantNickname = null;
       _activeClaimantEmail = null;
       _activeClaimantName = null;
       _activeShipmentId = null;
@@ -165,7 +171,9 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
   /// Completes the admission, increments inventory stock, and unlocks admission for others.
   bool _completeAdmission({
     required String shipmentId,
+    required String userNickname,
     required String userEmail,
+    required String userName,
     required String observations,
   }) {
     final index = _shipments.indexWhere((s) => s.id == shipmentId);
@@ -183,17 +191,27 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
       );
     }
 
+    final now = DateTime.now();
+    final day = now.day.toString().padLeft(2, '0');
+    final month = now.month.toString().padLeft(2, '0');
+    final hour = now.hour.toString().padLeft(2, '0');
+    final min = now.minute.toString().padLeft(2, '0');
+    final completedAtStr = '$day/$month/${now.year} $hour:$min';
+
     setState(() {
       _shipments[index] = shipment.copyWith(
         status: 'Completada',
+        assignedEmployeeNickname: userNickname,
         assignedEmployeeEmail: userEmail,
+        assignedEmployeeName: userName,
         observations:
             observations.isNotEmpty ? observations : shipment.observations,
-        completedAt: '08/11/2026 15:00',
+        completedAt: completedAtStr,
       );
 
       // Release lock so others can conduct subsequent admissions
       if (_activeShipmentId == shipmentId) {
+        _activeClaimantNickname = null;
         _activeClaimantEmail = null;
         _activeClaimantName = null;
         _activeShipmentId = null;
@@ -204,15 +222,16 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
   }
 
   void _openAdmissionProcess(AdmissionShipment shipment) {
+    final currentNickname = UserSession.currentUsername;
     final currentEmail = UserSession.currentEmail;
     final currentName = UserSession.currentName;
 
-    // Check if another employee already locked the admission process
-    if (_isLockedByOther(currentEmail)) {
+    // Check if another employee already locked the admission channel
+    if (_isLockedByOther(currentNickname)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Admisión bloqueada: Solo un empleado puede procesar admisiones a la vez. Actualmente en proceso por $_activeClaimantEmail.',
+            'Admisión bloqueada: Solo un empleado puede procesar admisiones a la vez. Actualmente en proceso por $_activeClaimantNickname.',
           ),
           backgroundColor: dangerCoral,
           duration: const Duration(seconds: 4),
@@ -221,9 +240,23 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
       return;
     }
 
-    final emailConfirmController = TextEditingController();
+    // Automatically assign active admission lock to current user upon starting
+    _claimAdmission(
+      shipmentId: shipment.id,
+      userNickname: currentNickname,
+      userEmail: currentEmail,
+      userName: currentName,
+    );
+
+    final nicknameConfirmController =
+        TextEditingController(text: currentNickname);
+    final emailConfirmController =
+        TextEditingController(text: currentEmail);
+    final passwordConfirmController =
+        TextEditingController(text: UserSession.currentPassword);
     final obsController =
         TextEditingController(text: shipment.observations ?? '');
+    bool obscurePassword = true;
     String? dialogError;
 
     showDialog(
@@ -232,9 +265,6 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
-            final isLockedByMe = _activeClaimantEmail == currentEmail &&
-                _activeShipmentId == shipment.id;
-
             return AlertDialog(
               backgroundColor: darkSurface,
               shape: RoundedRectangleBorder(
@@ -291,7 +321,7 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
                           ),
                           const Divider(color: darkBorderColor, height: 16),
                           const Text(
-                            'Productos a recibir:',
+                            'Productos y cantidades esperadas:',
                             style: TextStyle(
                               color: activeGreen,
                               fontSize: 11,
@@ -332,9 +362,9 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
                     ),
                     const SizedBox(height: 14),
 
-                    // Automatic assigned employee (Non-editable, strict single-user)
+                    // Automatic assigned employee (Read only display)
                     const Text(
-                      'Empleado receptor (Dispositivo actual):',
+                      'Empleado receptor asignado (Sesión actual):',
                       style: TextStyle(
                         color: secondaryTextColor,
                         fontSize: 12,
@@ -344,13 +374,13 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
                     const SizedBox(height: 6),
                     TextField(
                       controller: TextEditingController(
-                        text: '$currentName ($currentEmail)',
+                        text: '$currentNickname ($currentName - $currentEmail)',
                       ),
-                      enabled: false, // Read only, locked to logged-in user
+                      enabled: false,
                       style: const TextStyle(
                         color: activeGreen,
                         fontWeight: FontWeight.bold,
-                        fontSize: 13,
+                        fontSize: 12,
                       ),
                       decoration: InputDecoration(
                         filled: true,
@@ -371,37 +401,143 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
                     ),
                     const SizedBox(height: 14),
 
-                    // Confirmation email input
-                    const Text(
-                      'Confirmar correo para asumir la recepción:',
-                      style: TextStyle(
-                        color: secondaryTextColor,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                    // Security Confirmation per spec F-04: Nickname, Email, Password
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.black38,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: darkBorderColor),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: emailConfirmController,
-                      keyboardType: TextInputType.emailAddress,
-                      style: const TextStyle(
-                          color: primaryTextColor, fontSize: 13),
-                      decoration: InputDecoration(
-                        hintText: 'Ingresa tu correo ($currentEmail)',
-                        hintStyle: const TextStyle(
-                            color: Color(0xFF64748B), fontSize: 12),
-                        prefixIcon: const Icon(Icons.mark_email_read_outlined,
-                            size: 18, color: secondaryTextColor),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: darkBorderColor),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: activeGreen),
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.security_rounded,
+                                  size: 16, color: activeGreen),
+                              SizedBox(width: 6),
+                              Text(
+                                'Confirmación de Seguridad',
+                                style: TextStyle(
+                                  color: primaryTextColor,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Verifique su nickname y confirme con su correo electrónico y contraseña para recibir:',
+                            style: TextStyle(
+                              color: secondaryTextColor,
+                              fontSize: 11,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // Nickname confirmation
+                          TextField(
+                            controller: nicknameConfirmController,
+                            style: const TextStyle(
+                                color: primaryTextColor, fontSize: 13),
+                            decoration: InputDecoration(
+                              labelText: 'Nickname del receptor',
+                              labelStyle: const TextStyle(
+                                  color: secondaryTextColor, fontSize: 12),
+                              prefixIcon: const Icon(Icons.person_outline,
+                                  size: 18, color: secondaryTextColor),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide:
+                                    const BorderSide(color: darkBorderColor),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide:
+                                    const BorderSide(color: activeGreen),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // Email confirmation
+                          TextField(
+                            controller: emailConfirmController,
+                            keyboardType: TextInputType.emailAddress,
+                            style: const TextStyle(
+                                color: primaryTextColor, fontSize: 13),
+                            decoration: InputDecoration(
+                              labelText: 'Correo electrónico',
+                              hintText: 'Ingresa tu correo ($currentEmail)',
+                              hintStyle: const TextStyle(
+                                  color: Color(0xFF64748B), fontSize: 11),
+                              labelStyle: const TextStyle(
+                                  color: secondaryTextColor, fontSize: 12),
+                              prefixIcon: const Icon(
+                                  Icons.mark_email_read_outlined,
+                                  size: 18,
+                                  color: secondaryTextColor),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide:
+                                    const BorderSide(color: darkBorderColor),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide:
+                                    const BorderSide(color: activeGreen),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // Password confirmation
+                          TextField(
+                            controller: passwordConfirmController,
+                            obscureText: obscurePassword,
+                            style: const TextStyle(
+                                color: primaryTextColor, fontSize: 13),
+                            decoration: InputDecoration(
+                              labelText: 'Contraseña de confirmación',
+                              labelStyle: const TextStyle(
+                                  color: secondaryTextColor, fontSize: 12),
+                              prefixIcon: const Icon(Icons.lock_outline,
+                                  size: 18, color: secondaryTextColor),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  size: 18,
+                                  color: secondaryTextColor,
+                                ),
+                                onPressed: () {
+                                  setDialogState(() {
+                                    obscurePassword = !obscurePassword;
+                                  });
+                                },
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide:
+                                    const BorderSide(color: darkBorderColor),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide:
+                                    const BorderSide(color: activeGreen),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -413,7 +549,7 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
                       style: const TextStyle(
                           color: primaryTextColor, fontSize: 13),
                       decoration: InputDecoration(
-                        labelText: 'Observaciones de entrega',
+                        labelText: 'Observaciones de entrega (opcional)',
                         labelStyle: const TextStyle(
                             color: secondaryTextColor, fontSize: 12),
                         contentPadding: const EdgeInsets.symmetric(
@@ -461,9 +597,8 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
               actions: [
                 TextButton(
                   onPressed: () {
-                    if (isLockedByMe) {
-                      _releaseClaim(shipment.id);
-                    }
+                    // Spec F-04: Cancelar / Liberar Turno frees the admission channel and resets state
+                    _releaseClaim(shipment.id);
                     Navigator.pop(ctx);
                   },
                   child: const Text('Cancelar / Liberar Turno',
@@ -471,14 +606,31 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
                 ),
                 ElevatedButton(
                   onPressed: () {
+                    final enteredNickname =
+                        nicknameConfirmController.text.trim().toLowerCase();
                     final enteredEmail =
                         emailConfirmController.text.trim().toLowerCase();
-                    final expectedEmail = currentEmail.trim().toLowerCase();
+                    final enteredPassword =
+                        passwordConfirmController.text.trim();
 
-                    if (enteredEmail.isEmpty) {
+                    final expectedNickname = currentNickname.toLowerCase();
+                    final expectedEmail = currentEmail.toLowerCase();
+                    final expectedPassword = UserSession.currentPassword;
+
+                    if (enteredNickname.isEmpty ||
+                        enteredEmail.isEmpty ||
+                        enteredPassword.isEmpty) {
                       setDialogState(() {
                         dialogError =
-                            'Debe ingresar su correo para confirmar la responsabilidad de la admisión.';
+                            'Debe ingresar su nickname, correo y contraseña para confirmar la recepción.';
+                      });
+                      return;
+                    }
+
+                    if (enteredNickname != expectedNickname) {
+                      setDialogState(() {
+                        dialogError =
+                            'El nickname no coincide con el receptor autorizado ($currentNickname).';
                       });
                       return;
                     }
@@ -486,22 +638,15 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
                     if (enteredEmail != expectedEmail) {
                       setDialogState(() {
                         dialogError =
-                            'El correo no coincide con el usuario en sesión ($expectedEmail). Solo usted puede recibir en este dispositivo.';
+                            'El correo no coincide con el usuario en sesión ($currentEmail).';
                       });
                       return;
                     }
 
-                    // Enforce lock acquisition
-                    final claimed = _claimAdmission(
-                      shipmentId: shipment.id,
-                      userEmail: currentEmail,
-                      userName: currentName,
-                    );
-
-                    if (!claimed) {
+                    if (enteredPassword != expectedPassword) {
                       setDialogState(() {
                         dialogError =
-                            'Otro empleado ya inició una admisión. Solo un empleado puede realizar admisiones al mismo tiempo.';
+                            'Contraseña incorrecta. Verifique sus credenciales.';
                       });
                       return;
                     }
@@ -509,7 +654,9 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
                     // Complete the admission and deposit to inventory
                     _completeAdmission(
                       shipmentId: shipment.id,
+                      userNickname: currentNickname,
                       userEmail: currentEmail,
+                      userName: currentName,
                       observations: obsController.text.trim(),
                     );
 
@@ -518,7 +665,7 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          'Admisión de "${shipment.supplier}" completada con éxito por $currentEmail. Existencias actualizadas en el inventario.',
+                          'Admisión de "${shipment.supplier}" completada con éxito por $currentNickname. Existencias actualizadas en el inventario.',
                         ),
                         backgroundColor: emeraldBrand,
                         duration: const Duration(seconds: 4),
@@ -541,13 +688,14 @@ class _AdmissionScreenState extends State<AdmissionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final currentNickname = UserSession.currentUsername;
     final currentEmail = UserSession.currentEmail;
 
     return AdmissionPage(
       shipments: _shipments,
       currentEmail: currentEmail,
-      isLockedByOther: _isLockedByOther(currentEmail),
-      activeClaimantName: _activeClaimantName,
+      isLockedByOther: _isLockedByOther(currentNickname),
+      activeClaimantName: _activeClaimantName ?? _activeClaimantNickname,
       activeClaimantEmail: _activeClaimantEmail,
       onOpenAdmission: _openAdmissionProcess,
     );

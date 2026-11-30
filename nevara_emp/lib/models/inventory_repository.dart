@@ -82,6 +82,55 @@ class InventoryRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Adjusts stock for a product by adding or withdrawing [quantity] units.
+  /// If [isAddition] is false (withdrawal), ensures that [quantity] <= totalAvailable.
+  /// Returns false if withdrawal exceeds available stock or quantity <= 0.
+  bool adjustStock({
+    required String id,
+    required int quantity,
+    required bool isAddition,
+  }) {
+    if (quantity <= 0) return false;
+    final index = _items.indexWhere((item) => item.id == id);
+    if (index == -1) return false;
+
+    final current = _items[index];
+    if (!isAddition && quantity > current.totalAvailable) {
+      return false;
+    }
+
+    int newWarehouse = current.inWarehouse;
+    int newDisplay = current.onDisplay;
+
+    if (isAddition) {
+      newWarehouse += quantity;
+    } else {
+      int remaining = quantity;
+      if (newDisplay >= remaining) {
+        newDisplay -= remaining;
+        remaining = 0;
+      } else {
+        remaining -= newDisplay;
+        newDisplay = 0;
+        newWarehouse -= remaining;
+        if (newWarehouse < 0) newWarehouse = 0;
+      }
+    }
+
+    final newTotal = newWarehouse + newDisplay;
+    final needsRestock = newTotal <= 20;
+
+    _items[index] = current.copyWith(
+      onDisplay: newDisplay,
+      inWarehouse: newWarehouse,
+      totalAvailable: newTotal,
+      needsRestock: needsRestock,
+    );
+
+    notifyListeners();
+    return true;
+  }
+
   /// Decrements stock by 1 unit to manage sales.
   /// Returns false if there was no stock available to decrement.
   bool decrementUnit(String id) {

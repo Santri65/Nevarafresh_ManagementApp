@@ -37,6 +37,16 @@ class UserSession {
     currentName = 'Invitado';
   }
 
+  /// Validates if provided nickname and password match the active session credentials.
+  static bool validateNicknameCredentials(String nickname, String password) {
+    final normalizedInput = nickname.trim().toLowerCase();
+    final normalizedSession = currentUsername.trim().toLowerCase();
+    final cleanPassword = password.trim();
+
+    return normalizedInput == normalizedSession &&
+        cleanPassword == currentPassword;
+  }
+
   /// Validates if provided email and password match the active session credentials.
   static bool validateCredentials(String email, String password) {
     final normalizedInputEmail = email.trim().toLowerCase();
