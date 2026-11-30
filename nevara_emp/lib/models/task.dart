@@ -23,8 +23,30 @@ class Task {
     this.closedDate,
   });
 
+  factory Task.fromMap(Map<String, dynamic> map) {
+    return Task(
+      id: map['id']?.toString() ?? '',
+      description: map['descripcion']?.toString() ?? map['description']?.toString() ?? '',
+      priority: map['prioridad']?.toString() ?? map['priority']?.toString() ?? 'Media',
+      status: map['estado']?.toString() ?? map['status']?.toString() ?? statusMissing,
+      assignedDate: map['fecha_asignacion']?.toString() ?? map['assignedDate']?.toString() ?? '',
+      closedDate: map['fecha_cierre']?.toString() ?? map['closedDate']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'descripcion': description,
+      'prioridad': priority,
+      'estado': status,
+      'fecha_asignacion': assignedDate,
+      'fecha_cierre': closedDate,
+    };
+  }
+
   bool get isCompleted =>
-      status == statusCompleted || status == 'Completada';
+      status == statusCompleted || status == 'Completada' || status == 'Terminado';
 
   bool get isInProgress =>
       status == statusInProgress;

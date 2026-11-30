@@ -28,6 +28,26 @@ class UserSession {
     }
   }
 
+  /// Sets session directly from records retrieved from Supabase.
+  static void setSessionFromSupabase({
+    required String username,
+    required String password,
+    required String name,
+    required String email,
+    String? role,
+    String? storeId,
+    String? storeName,
+  }) {
+    currentUsername = username;
+    currentPassword = password;
+    currentName = name;
+    currentEmail = email;
+    currentRole = role ?? 'Encargado de inventario';
+    currentStoreId = storeId ?? 'TDA-003';
+    currentStoreName = storeName ?? 'Sede Principal Centro';
+    isLoggedIn = true;
+  }
+
   /// Clears the active session upon logout.
   static void logout() {
     isLoggedIn = false;
