@@ -281,7 +281,7 @@ class AdmissionPage extends StatelessWidget {
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: Text(
-                                      'Recibido por ${item.assignedEmployeeEmail ?? item.assignedEmployeeName} (${item.completedAt ?? "Completado"})',
+                                      'Recibido por ${item.assignedEmployeeNickname ?? item.assignedEmployeeName ?? item.assignedEmployeeEmail} (${item.completedAt ?? "Completado"})',
                                       style: const TextStyle(
                                         color: activeGreen,
                                         fontSize: 12,

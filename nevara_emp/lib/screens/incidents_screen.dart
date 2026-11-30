@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:nevara_emp/models/incident_report.dart';
+import 'package:nevara_emp/models/inventory_repository.dart';
 import 'package:nevara_emp/models/user_session.dart';
 import 'package:nevara_emp/pages/incidents_page.dart';
 
@@ -29,39 +30,43 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
   final List<IncidentReport> _reports = [
     const IncidentReport(
       id: 'REP-041',
-      type: 'Diferencia de Inventario',
-      description: 'Faltante de 4 unidades de queso campesino en exhibición.',
-      affectedQuantity: 4,
+      type: 'Vencimiento o caducidad',
+      productName: 'Pan Artesanal 500g',
+      description: 'Lote de panes artesanales próximos a caducar en 24 horas.',
+      affectedQuantity: 12,
       dateTime: '06/11/2026 10:30',
       status: 'Pendiente',
-      authorizedBy: 'carlos.mendoza@nevarafresh.com',
+      authorizedBy: 'carlos.mendoza',
     ),
     const IncidentReport(
       id: 'REP-040',
-      type: 'Avería de Producto',
-      description: 'Empaque roto en lote de yogur natural durante reposición.',
+      type: 'Problema con producto / Merma',
+      productName: 'Leche Entera 1L',
+      description: 'Empaque roto en lote de yogur/lácteos durante reposición en bodega.',
       affectedQuantity: 2,
       dateTime: '06/11/2026 08:15',
       status: 'En revisión',
-      authorizedBy: 'carlos.mendoza@nevarafresh.com',
+      authorizedBy: 'carlos.mendoza',
     ),
     const IncidentReport(
       id: 'REP-039',
-      type: 'Falla en Equipo',
+      type: 'Falla de equipo',
+      productName: null,
       description: 'Nevera de carnes 2 con temperatura superior a lo normal (8°C).',
       affectedQuantity: 0,
       dateTime: '05/11/2026 17:45',
       status: 'En revisión',
-      authorizedBy: 'carlos.mendoza@nevarafresh.com',
+      authorizedBy: 'carlos.mendoza',
     ),
     const IncidentReport(
       id: 'REP-038',
-      type: 'Vencimiento Próximo',
-      description: 'Lote de panes artesanales próximos a caducar en 24 horas.',
-      affectedQuantity: 12,
+      type: 'Diferencia de Inventario',
+      productName: 'Queso Campesino 500g',
+      description: 'Faltante de 4 unidades de queso campesino tras conteo en exhibición.',
+      affectedQuantity: 4,
       dateTime: '04/11/2026 14:20',
       status: 'Resuelto',
-      authorizedBy: 'carlos.mendoza@nevarafresh.com',
+      authorizedBy: 'carlos.mendoza',
     ),
   ];
 
@@ -79,30 +84,35 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
   }
 
   void _showNewReportDialog() {
-    final typeController =
-        TextEditingController(text: 'Diferencia de Inventario');
+    final availableProducts = InventoryRepository.instance.items;
+    String selectedType = 'Vencimiento o caducidad';
+    String selectedProduct =
+        availableProducts.isNotEmpty ? availableProducts.first.name : 'Manzana Royal Gala';
+
     final descController = TextEditingController();
-    final qtyController = TextEditingController();
-    final emailController = TextEditingController(text: UserSession.currentEmail);
-    final passwordController = TextEditingController();
+    final qtyController = TextEditingController(text: '1');
+    final nicknameController =
+        TextEditingController(text: UserSession.currentUsername);
+    final passwordController =
+        TextEditingController(text: UserSession.currentPassword);
 
     bool obscurePassword = true;
     String? errorMessage;
 
     final reportTypes = [
+      'Vencimiento o caducidad',
+      'Problema con producto / Merma',
+      'Falla de equipo',
       'Diferencia de Inventario',
-      'Avería de Producto',
-      'Falla en Equipo',
-      'Vencimiento Próximo',
     ];
 
     showDialog(
       context: context,
       builder: (ctx) {
-        String selectedType = typeController.text;
-
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final isProductRelated = selectedType != 'Falla de equipo';
+
             return AlertDialog(
               backgroundColor: darkSurface,
               shape: RoundedRectangleBorder(
@@ -128,9 +138,13 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // Tipo de Novedad
                     const Text(
                       'Tipo de Novedad:',
-                      style: TextStyle(color: secondaryTextColor, fontSize: 12),
+                      style: TextStyle(
+                          color: secondaryTextColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 6),
                     Container(
@@ -144,7 +158,9 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                         child: DropdownButton<String>(
                           value: selectedType,
                           dropdownColor: darkSurface,
-                          style: const TextStyle(color: primaryTextColor),
+                          style: const TextStyle(
+                              color: primaryTextColor, fontSize: 13),
+                          isExpanded: true,
                           items: reportTypes.map((type) {
                             return DropdownMenuItem<String>(
                               value: type,
@@ -155,6 +171,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                             if (val != null) {
                               setDialogState(() {
                                 selectedType = val;
+                                errorMessage = null;
                               });
                             }
                           },
@@ -162,35 +179,95 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
+
+                    // Selector de Producto involucrado (para reportes relacionados con producto)
+                    if (isProductRelated) ...[
+                      const Text(
+                        'Producto involucrado:',
+                        style: TextStyle(
+                            color: secondaryTextColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: darkCardColor,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: darkBorderColor),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: selectedProduct,
+                            dropdownColor: darkSurface,
+                            style: const TextStyle(
+                                color: primaryTextColor, fontSize: 13),
+                            isExpanded: true,
+                            items: (availableProducts.isNotEmpty
+                                    ? availableProducts
+                                        .map((p) => p.name)
+                                        .toSet()
+                                        .toList()
+                                    : ['Manzana Royal Gala', 'Leche Entera 1L'])
+                                .map((productName) {
+                              return DropdownMenuItem<String>(
+                                value: productName,
+                                child: Text(productName),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setDialogState(() {
+                                  selectedProduct = val;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Cantidad afectada
+                      TextField(
+                        controller: qtyController,
+                        keyboardType: TextInputType.number,
+                        style: const TextStyle(color: primaryTextColor),
+                        decoration: InputDecoration(
+                          labelText: 'Cantidad afectada (unidades/kg)',
+                          labelStyle: const TextStyle(
+                              color: secondaryTextColor, fontSize: 12),
+                          hintText: 'ej. 4',
+                          hintStyle: const TextStyle(color: Color(0xFF64748B)),
+                          filled: true,
+                          fillColor: darkCardColor,
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide:
+                                const BorderSide(color: darkBorderColor),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(color: activeGreen),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    // Descripción de la situación (OPCIONAL según spec)
                     TextField(
                       controller: descController,
                       maxLines: 2,
                       style: const TextStyle(color: primaryTextColor),
                       decoration: InputDecoration(
-                        labelText: 'Descripción de la situación',
-                        labelStyle: const TextStyle(color: secondaryTextColor),
-                        hintText: 'Detalla lo ocurrido en tienda...',
+                        labelText: 'Descripción de la situación (opcional)',
+                        labelStyle: const TextStyle(
+                            color: secondaryTextColor, fontSize: 12),
+                        hintText: 'Detalla lo ocurrido en tienda (opcional)...',
                         hintStyle: const TextStyle(color: Color(0xFF64748B)),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: darkBorderColor),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: activeGreen),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: qtyController,
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(color: primaryTextColor),
-                      decoration: InputDecoration(
-                        labelText: 'Cantidad afectada (unidades/kg)',
-                        labelStyle: const TextStyle(color: secondaryTextColor),
-                        hintText: 'ej. 4',
-                        hintStyle: const TextStyle(color: Color(0xFF64748B)),
+                        filled: true,
+                        fillColor: darkCardColor,
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(8),
                           borderSide: const BorderSide(color: darkBorderColor),
@@ -203,7 +280,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Authorization requirement section
+                    // Verificación de seguridad del Empleado (Nickname y Contraseña)
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -223,7 +300,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                                 'Autorización Obligatoria',
                                 style: TextStyle(
                                   color: primaryTextColor,
-                                  fontSize: 13,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -231,7 +308,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Para completar este reporte debe ingresar su correo y contraseña:',
+                            'Ingrese su nickname y contraseña para confirmar su identidad:',
                             style: TextStyle(
                               color: secondaryTextColor,
                               fontSize: 11,
@@ -239,15 +316,14 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                           ),
                           const SizedBox(height: 10),
                           TextField(
-                            controller: emailController,
-                            keyboardType: TextInputType.emailAddress,
+                            controller: nicknameController,
                             style: const TextStyle(
                                 color: primaryTextColor, fontSize: 13),
                             decoration: InputDecoration(
-                              labelText: 'Correo electrónico',
+                              labelText: 'Nickname del empleado',
                               labelStyle: const TextStyle(
                                   color: secondaryTextColor, fontSize: 12),
-                              prefixIcon: const Icon(Icons.email_outlined,
+                              prefixIcon: const Icon(Icons.person_outline,
                                   size: 18, color: secondaryTextColor),
                               contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 10, vertical: 8),
@@ -347,51 +423,60 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                 ElevatedButton(
                   onPressed: () {
                     final desc = descController.text.trim();
-                    final inputEmail = emailController.text.trim();
+                    final inputNickname = nicknameController.text.trim();
                     final inputPassword = passwordController.text.trim();
 
-                    if (desc.isEmpty) {
+                    int qty = 0;
+                    if (isProductRelated) {
+                      final parsedQty = int.tryParse(qtyController.text.trim());
+                      if (parsedQty == null || parsedQty <= 0) {
+                        setDialogState(() {
+                          errorMessage =
+                              'Debe especificar una cantidad afectada válida mayor a cero.';
+                        });
+                        return;
+                      }
+                      qty = parsedQty;
+                    }
+
+                    if (inputNickname.isEmpty || inputPassword.isEmpty) {
                       setDialogState(() {
                         errorMessage =
-                            'Debe ingresar una descripción de la situación.';
+                            'Debe ingresar el nickname y la contraseña para completar el reporte.';
                       });
                       return;
                     }
 
-                    if (inputEmail.isEmpty || inputPassword.isEmpty) {
-                      setDialogState(() {
-                        errorMessage =
-                            'Debe ingresar el correo y la contraseña para completar el reporte.';
-                      });
-                      return;
-                    }
-
-                    // Strict validation against UserSession
-                    final isValid = UserSession.validateCredentials(
-                        inputEmail, inputPassword);
+                    // Strict validation with nickname against active UserSession
+                    final isValid = UserSession.validateNicknameCredentials(
+                        inputNickname, inputPassword);
 
                     if (!isValid) {
                       setDialogState(() {
                         errorMessage =
-                            'Credenciales incorrectas. Verifique correo y contraseña del usuario en sesión.';
+                            'Credenciales incorrectas. Verifique nickname y contraseña del empleado en sesión.';
                       });
                       return;
                     }
 
-                    final qty = int.tryParse(qtyController.text.trim()) ?? 0;
+                    final newReport = IncidentReport(
+                      id: 'REP-0${40 + _reports.length + 2}',
+                      type: selectedType,
+                      productName: isProductRelated ? selectedProduct : null,
+                      description: desc.isNotEmpty
+                          ? desc
+                          : (isProductRelated
+                              ? 'Reporte de $selectedType para $selectedProduct ($qty unidades/kg)'
+                              : 'Reporte registrado sin descripción adicional'),
+                      affectedQuantity: qty,
+                      dateTime:
+                          '${DateTime.now().day.toString().padLeft(2, '0')}/${DateTime.now().month.toString().padLeft(2, '0')}/${DateTime.now().year} ${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
+                      status: 'Pendiente',
+                      authorizedBy: inputNickname,
+                    );
+
                     setState(() {
-                      _reports.insert(
-                        0,
-                        IncidentReport(
-                          id: 'REP-0${40 + _reports.length + 2}',
-                          type: selectedType,
-                          description: desc,
-                          affectedQuantity: qty,
-                          dateTime: '08/11/2026 12:00',
-                          status: 'Pendiente',
-                          authorizedBy: inputEmail,
-                        ),
-                      );
+                      _reports.insert(0, newReport);
                     });
 
                     Navigator.pop(ctx);
@@ -399,7 +484,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                            'Reporte autorizado y completado exitosamente por $inputEmail.'),
+                            'Reporte registrado exitosamente por $inputNickname.'),
                         backgroundColor: emeraldBrand,
                       ),
                     );

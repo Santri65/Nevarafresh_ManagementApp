@@ -12,7 +12,7 @@ class InventoryPage extends StatelessWidget {
   final Function(String) onCategorySelected;
   final Function(InventoryItem) onSellUnit;
   final Function(InventoryItem) onAddUnit;
-  final Function() onAddProduct;
+  final Function(InventoryItem item, {bool initialIsAddition}) onAdjustStock;
 
   static const Color darkBackground = Color(0xFF16181E);
   static const Color darkSurface = Color(0xFF1B1F27);
@@ -33,7 +33,7 @@ class InventoryPage extends StatelessWidget {
     required this.onCategorySelected,
     required this.onSellUnit,
     required this.onAddUnit,
-    required this.onAddProduct,
+    required this.onAdjustStock,
   });
 
   @override
@@ -46,27 +46,6 @@ class InventoryPage extends StatelessWidget {
         backgroundColor: darkSurface,
         foregroundColor: primaryTextColor,
         elevation: 0,
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: ElevatedButton.icon(
-              onPressed: () => onAddProduct(),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: emeraldBrand,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text(
-                'Agregar Producto',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-        ],
       ),
       body: SafeArea(
         child: Padding(
@@ -312,52 +291,15 @@ class InventoryPage extends StatelessWidget {
                                       border: Border.all(
                                           color: darkBorderColor),
                                     ),
-                                    child: Row(
+                                    child: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      alignment: WrapAlignment.spaceBetween,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
                                       children: [
-                                        const Text(
-                                          'Administrar ventas / Stock:',
-                                          style: TextStyle(
-                                            color: secondaryTextColor,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                        const Spacer(),
-                                        // Vender (-1)
-                                        OutlinedButton.icon(
-                                          onPressed: item.totalAvailable > 0
-                                              ? () => onSellUnit(item)
-                                              : null,
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor: dangerCoral,
-                                            side: BorderSide(
-                                              color: item.totalAvailable > 0
-                                                  ? dangerCoral.withValues(
-                                                      alpha: 0.6)
-                                                  : Colors.white12,
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 6,
-                                            ),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                          ),
-                                          icon: const Icon(Icons.remove,
-                                              size: 14),
-                                          label: const Text(
-                                            'Vender -1',
-                                            style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        // Agregar (+1)
+                                        // Modificar inventario (F-01: ajuste por cantidad y verificación de identidad)
                                         ElevatedButton.icon(
-                                          onPressed: () => onAddUnit(item),
+                                          onPressed: () => onAdjustStock(item),
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: emeraldBrand,
                                             foregroundColor: Colors.white,
@@ -370,13 +312,76 @@ class InventoryPage extends StatelessWidget {
                                                   BorderRadius.circular(6),
                                             ),
                                           ),
-                                          icon: const Icon(Icons.add, size: 14),
+                                          icon: const Icon(Icons.tune_rounded,
+                                              size: 14),
                                           label: const Text(
-                                            'Agregar +1',
+                                            'Modificar inventario',
                                             style: TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.bold),
                                           ),
+                                        ),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            // Vender (-1)
+                                            OutlinedButton.icon(
+                                              onPressed: item.totalAvailable > 0
+                                                  ? () => onSellUnit(item)
+                                                  : null,
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor: dangerCoral,
+                                                side: BorderSide(
+                                                  color: item.totalAvailable > 0
+                                                      ? dangerCoral.withValues(
+                                                          alpha: 0.6)
+                                                      : Colors.white12,
+                                                ),
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 6,
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                              ),
+                                              icon: const Icon(Icons.remove,
+                                                  size: 14),
+                                              label: const Text(
+                                                'Vender -1',
+                                                style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            // Agregar (+1)
+                                            ElevatedButton.icon(
+                                              onPressed: () => onAddUnit(item),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: const Color(0xFF2E3846),
+                                                foregroundColor: activeGreen,
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 6,
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  side: const BorderSide(
+                                                      color: activeGreen),
+                                                ),
+                                              ),
+                                              icon: const Icon(Icons.add, size: 14),
+                                              label: const Text(
+                                                'Agregar +1',
+                                                style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ],
                                     ),

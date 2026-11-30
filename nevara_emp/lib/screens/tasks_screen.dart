@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:nevara_emp/models/task.dart';
 import 'package:nevara_emp/pages/tasks_page.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Screen for consulting and updating the employee's operational tasks.
 ///
-/// This screen owns the task list and the active filter. [TasksPage] receives
-/// the data and reports every user action back through callbacks.
+/// Implements spec F-03 with Supabase integration (Future: pedir y esperar):
+/// - Fetches assigned tasks from Supabase asynchronously.
+/// - Allows updating task state (Faltante, En proceso, Completada) persisting to Supabase.
+/// - Falls back to demo tasks if table doesn't exist yet in Supabase.
 class TasksScreen extends StatefulWidget {
   const TasksScreen({super.key});
 
@@ -15,16 +18,11 @@ class TasksScreen extends StatefulWidget {
 
 class _TasksScreenState extends State<TasksScreen> {
   static const Color darkSurface = Color(0xFF1B1F27);
-  static const Color darkCardColor = Color(0xFF21252E);
-  static const Color darkBorderColor = Color(0xFF323744);
-  static const Color primaryTextColor = Color(0xFFF1F5F9);
-  static const Color secondaryTextColor = Color(0xFF94A3B8);
-  static const Color activeGreen = Color(0xFF81C784);
-  static const Color emeraldBrand = Color(0xFF0F8478);
 
   TaskFilter _filter = TaskFilter.all;
+  bool _isLoading = false;
 
-  final List<Task> _tasks = [
+  List<Task> _tasks = [
     const Task(
       id: 'TAR-001',
       description: 'Realizar conteo físico de frutas y verduras',
@@ -64,6 +62,43 @@ class _TasksScreenState extends State<TasksScreen> {
     ),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _fetchTasks();
+  }
+
+  /// Asynchronously loads tasks from Supabase (Future: pedir y esperar).
+  Future<void> _fetchTasks() async {
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      // 1. Pedir a Supabase y esperar la respuesta
+      final data = await Supabase.instance.client
+          .from('tareas')
+          .select()
+          .order('id');
+
+      if (data.isNotEmpty) {
+        setState(() {
+          _tasks = data.map((row) => Task.fromMap(row)).toList();
+        });
+      }
+    } on PostgrestException catch (e) {
+      debugPrint('Supabase tareas aviso (${e.code}): ${e.message}');
+    } catch (e) {
+      debugPrint('Error al conectar con Supabase tareas: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
   List<Task> get _filteredTasks {
     switch (_filter) {
       case TaskFilter.missing:
@@ -84,10 +119,17 @@ class _TasksScreenState extends State<TasksScreen> {
       case TaskFilter.inProgress:
         return 'No tienes tareas en proceso.';
       case TaskFilter.completed:
-        return 'Aún no has terminado tareas.';
+        return 'Aún no has completado tareas.';
       case TaskFilter.all:
         return 'No hay tareas asignadas.';
     }
+  }
+
+  String get _todayDate {
+    final now = DateTime.now();
+    final day = now.day.toString().padLeft(2, '0');
+    final month = now.month.toString().padLeft(2, '0');
+    return '$day/$month/${now.year}';
   }
 
   void _onFilterSelected(TaskFilter filter) {
@@ -96,213 +138,60 @@ class _TasksScreenState extends State<TasksScreen> {
     });
   }
 
-  void _toggleTask(Task task) {
+  Future<void> _toggleTask(Task task) async {
     final index = _tasks.indexWhere((item) => item.id == task.id);
     if (index == -1) return;
 
-    setState(() {
-      if (_tasks[index].isCompleted) {
-        _tasks[index] = _tasks[index].copyWith(
-          status: Task.statusMissing,
-          clearClosedDate: true,
-        );
-      } else {
-        _tasks[index] = _tasks[index].copyWith(
-          status: Task.statusCompleted,
-          closedDate: '08/11/2026',
-        );
-      }
-    });
-  }
-
-  void _updateTaskStatus(Task task, String newStatus) {
-    final index = _tasks.indexWhere((item) => item.id == task.id);
-    if (index == -1) return;
+    final willBeCompleted = !_tasks[index].isCompleted;
+    final newStatus = willBeCompleted ? Task.statusCompleted : Task.statusMissing;
+    final newClosedDate = willBeCompleted ? _todayDate : null;
 
     setState(() {
       _tasks[index] = _tasks[index].copyWith(
         status: newStatus,
-        closedDate: newStatus == Task.statusCompleted ? '08/11/2026' : null,
-        clearClosedDate: newStatus != Task.statusCompleted,
+        closedDate: newClosedDate,
+        clearClosedDate: !willBeCompleted,
       );
     });
 
+    try {
+      await Supabase.instance.client.from('tareas').update({
+        'estado': newStatus,
+        'fecha_cierre': newClosedDate,
+      }).eq('id', task.id);
+    } catch (_) {}
+  }
+
+  Future<void> _updateTaskStatus(Task task, String newStatus) async {
+    final index = _tasks.indexWhere((item) => item.id == task.id);
+    if (index == -1) return;
+
+    final isNowCompleted =
+        newStatus == Task.statusCompleted || newStatus == 'Terminado';
+    final newClosedDate = isNowCompleted ? _todayDate : null;
+
+    setState(() {
+      _tasks[index] = _tasks[index].copyWith(
+        status: newStatus,
+        closedDate: newClosedDate,
+        clearClosedDate: !isNowCompleted,
+      );
+    });
+
+    try {
+      await Supabase.instance.client.from('tareas').update({
+        'estado': newStatus,
+        'fecha_cierre': newClosedDate,
+      }).eq('id', task.id);
+    } catch (_) {}
+
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Estado de "${task.description}" cambiado a: $newStatus'),
+        content: Text('Estado de "${task.description}" actualizado a: $newStatus'),
         backgroundColor: darkSurface,
         duration: const Duration(seconds: 2),
       ),
-    );
-  }
-
-  void _showNewTaskDialog() {
-    final descController = TextEditingController();
-    String priority = 'Media';
-    String initialStatus = Task.statusMissing;
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dialogContext, setDialogState) {
-            return AlertDialog(
-              backgroundColor: darkSurface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: darkBorderColor),
-              ),
-              title: const Row(
-                children: [
-                  Icon(Icons.add_task_rounded, color: activeGreen),
-                  SizedBox(width: 8),
-                  Text(
-                    'Nueva Tarea Operativa',
-                    style: TextStyle(
-                      color: primaryTextColor,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: descController,
-                      maxLines: 2,
-                      style: const TextStyle(color: primaryTextColor),
-                      decoration: InputDecoration(
-                        labelText: 'Descripción de la tarea',
-                        labelStyle: const TextStyle(color: secondaryTextColor),
-                        hintText: 'ej. Revisar existencias en pasillo 4',
-                        hintStyle: const TextStyle(color: Color(0xFF64748B)),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: darkBorderColor),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: activeGreen),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Prioridad:',
-                      style: TextStyle(color: secondaryTextColor, fontSize: 12),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: darkCardColor,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: darkBorderColor),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: priority,
-                          dropdownColor: darkSurface,
-                          style: const TextStyle(color: primaryTextColor),
-                          items: const [
-                            DropdownMenuItem(value: 'Alta', child: Text('Alta')),
-                            DropdownMenuItem(
-                                value: 'Media', child: Text('Media')),
-                            DropdownMenuItem(value: 'Baja', child: Text('Baja')),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              setDialogState(() => priority = val);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Estado Inicial:',
-                      style: TextStyle(color: secondaryTextColor, fontSize: 12),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: darkCardColor,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: darkBorderColor),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: initialStatus,
-                          dropdownColor: darkSurface,
-                          style: const TextStyle(color: primaryTextColor),
-                          items: const [
-                            DropdownMenuItem(
-                              value: Task.statusMissing,
-                              child: Text('Faltante'),
-                            ),
-                            DropdownMenuItem(
-                              value: Task.statusInProgress,
-                              child: Text('En proceso'),
-                            ),
-                            DropdownMenuItem(
-                              value: Task.statusCompleted,
-                              child: Text('Terminado'),
-                            ),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              setDialogState(() => initialStatus = val);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Cancelar',
-                      style: TextStyle(color: secondaryTextColor)),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    if (descController.text.trim().isNotEmpty) {
-                      setState(() {
-                        _tasks.insert(
-                          0,
-                          Task(
-                            id: 'TAR-00${_tasks.length + 1}',
-                            description: descController.text.trim(),
-                            priority: priority,
-                            status: initialStatus,
-                            assignedDate: '08/11/2026',
-                            closedDate: initialStatus == Task.statusCompleted
-                                ? '08/11/2026'
-                                : null,
-                          ),
-                        );
-                      });
-                      Navigator.pop(ctx);
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: emeraldBrand,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: const Text('Crear Tarea'),
-                ),
-              ],
-            );
-          },
-        );
-      },
     );
   }
 
@@ -312,10 +201,10 @@ class _TasksScreenState extends State<TasksScreen> {
       filteredTasks: _filteredTasks,
       selectedFilter: _filter,
       emptyMessage: _emptyMessage,
+      isLoading: _isLoading,
       onFilterSelected: _onFilterSelected,
       onToggleTask: _toggleTask,
       onStatusChanged: _updateTaskStatus,
-      onNewTask: _showNewTaskDialog,
     );
   }
 }

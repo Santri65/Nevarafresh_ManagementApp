@@ -15,8 +15,8 @@ void main() {
     );
   });
 
-  group('TasksScreen Functionality', () {
-    testWidgets('renders tasks with Faltante, En proceso, and Terminado states',
+  group('TasksScreen Functionality (F-03)', () {
+    testWidgets('renders tasks with Faltante, En proceso, and Terminadas states',
         (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(home: TasksScreen()),
@@ -31,7 +31,19 @@ void main() {
 
       // Check status indicators are present
       expect(find.text('Faltante'), findsWidgets);
-      expect(find.text('Terminado'), findsWidgets);
+      expect(find.text('Completada'), findsWidgets);
+    });
+
+    testWidgets('F-03: No permite crear tareas desde la pantalla del empleado',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: TasksScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      // According to spec F-03, creating new tasks must be out of reach for the employee
+      expect(find.text('Nueva Tarea'), findsNothing);
+      expect(find.byIcon(Icons.add), findsNothing);
     });
 
     testWidgets('filtering tasks updates list by state',
@@ -45,18 +57,29 @@ void main() {
       await tester.tap(find.text('Faltantes'));
       await tester.pumpAndSettle();
       expect(find.text('Faltante'), findsWidgets);
-      expect(find.text('Terminado'), findsNothing);
+      expect(find.text('Completada'), findsNothing);
 
       // Tap on 'Terminadas'
       await tester.tap(find.text('Terminadas'));
       await tester.pumpAndSettle();
-      expect(find.text('Terminado'), findsWidgets);
+      expect(find.text('Completada'), findsWidgets);
       expect(find.text('Faltante'), findsNothing);
     });
   });
 
-  group('InventoryScreen Functionality', () {
-    testWidgets('allows adding and selling units (decrement and increment)',
+  group('InventoryScreen Functionality (F-01)', () {
+    testWidgets('F-01: No presenta opción para agregar producto nuevo en inventario',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: InventoryScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      // Adding new products was removed per requirements (only modify stock)
+      expect(find.text('Agregar Producto'), findsNothing);
+    });
+
+    testWidgets('allows quick decrement and increment operations',
         (WidgetTester tester) async {
       final repo = InventoryRepository.instance;
       final initialStock = repo.items.first.totalAvailable;
@@ -85,39 +108,115 @@ void main() {
       expect(repo.items.first.totalAvailable, equals(initialStock));
     });
 
-    testWidgets('allows adding a new product via dialog',
+    testWidgets(
+        'F-01: Modificar inventario agrega unidades validando identidad del empleado con nickname y contraseña',
         (WidgetTester tester) async {
       final repo = InventoryRepository.instance;
-      final initialCount = repo.items.length;
+      final initialStock = repo.items.first.totalAvailable;
 
       await tester.pumpWidget(
         const MaterialApp(home: InventoryScreen()),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Agregar Producto'));
+      // Tap on "Modificar inventario" button on first item
+      final adjustButtons = find.text('Modificar inventario');
+      expect(adjustButtons, findsWidgets);
+      await tester.tap(adjustButtons.first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Agregar Nuevo Producto'), findsOneWidget);
+      expect(find.text('Verificación de Identidad (Empleado)'), findsOneWidget);
 
-      // Enter name
+      // Test with invalid password first
       await tester.enterText(
-        find.widgetWithText(TextField, 'Nombre del producto'),
-        'Papaya Formosa Test',
+        find.widgetWithText(TextField, 'Contraseña de confirmación'),
+        'wrongpass',
       );
       await tester.pump();
 
-      // Save
-      await tester.tap(find.text('Guardar Producto'));
+      await tester.tap(find.text('Confirmar Ajuste'));
       await tester.pumpAndSettle();
 
-      expect(repo.items.length, equals(initialCount + 1));
-      expect(repo.items.first.name, equals('Papaya Formosa Test'));
+      expect(
+        find.text(
+            'Credenciales incorrectas. Verifique el nickname y la contraseña del empleado en sesión.'),
+        findsOneWidget,
+      );
+      // Stock remains unchanged
+      expect(repo.items.first.totalAvailable, equals(initialStock));
+
+      // Now enter valid credentials and specify +10 units
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Contraseña de confirmación'),
+        'password123',
+      );
+      // Change quantity to 10
+      final qtyFinder = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.labelText?.contains('Cantidad a agregar') ==
+                true,
+      );
+      expect(qtyFinder, findsOneWidget);
+      await tester.enterText(qtyFinder, '10');
+      await tester.pump();
+
+      await tester.tap(find.text('Confirmar Ajuste'));
+      await tester.pumpAndSettle();
+
+      // Dialog closed and stock increased by 10
+      expect(find.text('Verificación de Identidad (Empleado)'), findsNothing);
+      expect(repo.items.first.totalAvailable, equals(initialStock + 10));
+    });
+
+    testWidgets(
+        'F-01: Modificar inventario impide dejar existencia negativa al retirar',
+        (WidgetTester tester) async {
+      final repo = InventoryRepository.instance;
+      final currentStock = repo.items.first.totalAvailable;
+
+      await tester.pumpWidget(
+        const MaterialApp(home: InventoryScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Modificar inventario').first);
+      await tester.pumpAndSettle();
+
+      // Switch to Retirar
+      await tester.tap(find.text('Retirar'));
+      await tester.pumpAndSettle();
+
+      // Enter an excessive quantity
+      final excessiveQty = (currentStock + 50).toString();
+      final qtyFinder = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.labelText?.contains('Cantidad a retirar') ==
+                true,
+      );
+      await tester.enterText(qtyFinder, excessiveQty);
+      await tester.pump();
+
+      await tester.tap(find.text('Confirmar Ajuste'));
+      await tester.pumpAndSettle();
+
+      // Must be rejected
+      expect(
+        find.textContaining('No se permite existencia negativa'),
+        findsOneWidget,
+      );
+      expect(repo.items.first.totalAvailable, equals(currentStock));
+
+      // Cancel dialog
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
     });
   });
 
-  group('IncidentsScreen Functionality', () {
-    testWidgets('requires email and password to complete report',
+  group('IncidentsScreen Functionality (F-02)', () {
+    testWidgets(
+        'F-02: requires nickname and password to complete report and allows optional description',
         (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(home: IncidentsScreen()),
@@ -128,11 +227,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Autorización Obligatoria'), findsOneWidget);
+      expect(find.text('Nickname del empleado'), findsOneWidget);
 
-      // Try completing without password
+      // Clear password to test requirement
       await tester.enterText(
-        find.widgetWithText(TextField, 'Descripción de la situación'),
-        'Falla en condensador refrigerador',
+        find.widgetWithText(TextField, 'Contraseña de confirmación'),
+        '',
       );
       await tester.pump();
 
@@ -141,11 +241,15 @@ void main() {
 
       expect(
         find.text(
-            'Debe ingresar el correo y la contraseña para completar el reporte.'),
+            'Debe ingresar el nickname y la contraseña para completar el reporte.'),
         findsOneWidget,
       );
 
-      // Now enter valid credentials
+      // Enter incorrect credentials
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Nickname del empleado'),
+        'wrong.user',
+      );
       await tester.enterText(
         find.widgetWithText(TextField, 'Contraseña de confirmación'),
         'password123',
@@ -155,17 +259,53 @@ void main() {
       await tester.tap(find.text('Completar Reporte'));
       await tester.pumpAndSettle();
 
-      // Dialog closed and report added
-      expect(find.text('Falla en condensador refrigerador'), findsOneWidget);
+      expect(
+        find.text(
+            'Credenciales incorrectas. Verifique nickname y contraseña del empleado en sesión.'),
+        findsOneWidget,
+      );
+
+      // Now enter valid nickname and leave description empty (optional)
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Nickname del empleado'),
+        'carlos.mendoza',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Contraseña de confirmación'),
+        'password123',
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Completar Reporte'));
+      await tester.pumpAndSettle();
+
+      // Dialog closed and report successfully added with carlos.mendoza as author
+      expect(find.text('Autorización Obligatoria'), findsNothing);
+      expect(find.text('Registrado por: carlos.mendoza'), findsWidgets);
+    });
+
+    testWidgets('F-02: filter reports by state', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: IncidentsScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      // Filter by "Pendiente"
+      await tester.tap(find.text('Pendiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pendiente'), findsWidgets);
+
+      // Filter by "Resuelto"
+      await tester.tap(find.text('Resuelto'));
+      await tester.pumpAndSettle();
+      expect(find.text('Resuelto'), findsWidgets);
     });
   });
 
-  group('AdmissionScreen Concurrency and Session', () {
+  group('AdmissionScreen Concurrency and Session (F-04)', () {
     testWidgets(
-        'binds receiver to logged-in user and updates inventory on completion',
+        'F-04: binds receiver to session user, verifies credentials, and allows cancelling / releasing turn',
         (WidgetTester tester) async {
-      final repo = InventoryRepository.instance;
-
       await tester.pumpWidget(
         const MaterialApp(home: AdmissionScreen()),
       );
@@ -181,37 +321,59 @@ void main() {
       await tester.tap(startButtons.first);
       await tester.pumpAndSettle();
 
-      // Verify the helper text and receiver field exist
-      expect(
-        find.text(
-            'Fijado automáticamente al usuario en sesión. No se pueden poner otros empleados.'),
-        findsOneWidget,
-      );
+      // Verify delivery details and security confirmation fields
+      expect(find.text('Confirmación de Seguridad'), findsOneWidget);
+      expect(find.text('Nickname del receptor'), findsOneWidget);
 
-      // Completing without the session email must be rejected
-      await tester.tap(find.text('Completar Admisión'));
+      // Test Cancelar / Liberar Turno
+      await tester.tap(find.text('Cancelar / Liberar Turno'));
       await tester.pumpAndSettle();
-      expect(
-        find.text(
-            'Debe ingresar su correo para confirmar la responsabilidad de la admisión.'),
-        findsOneWidget,
-      );
 
-      // Confirm with the logged-in user's email
+      expect(find.text('Confirmación de Seguridad'), findsNothing);
+      expect(find.text('Canal de Admisión Habilitado'), findsOneWidget);
+    });
+
+    testWidgets(
+        'F-04: completes admission with valid nickname, email and password, updating inventory',
+        (WidgetTester tester) async {
+      final repo = InventoryRepository.instance;
+
+      await tester.pumpWidget(
+        const MaterialApp(home: AdmissionScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      final startButtons = find.text('Iniciar Admisión de Productos');
+      await tester.tap(startButtons.first);
+      await tester.pumpAndSettle();
+
+      // Test with wrong password first
       await tester.enterText(
-        find.widgetWithText(
-          TextField,
-          'Ingresa tu correo (carlos.mendoza@nevarafresh.com)',
-        ),
-        'carlos.mendoza@nevarafresh.com',
+        find.widgetWithText(TextField, 'Contraseña de confirmación'),
+        'wrongpassword',
       );
       await tester.pump();
 
       await tester.tap(find.text('Completar Admisión'));
       await tester.pumpAndSettle();
 
-      // Admission completed, lock released and inventory updated
+      expect(find.text('Contraseña incorrecta. Verifique sus credenciales.'), findsOneWidget);
+
+      // Now restore valid password
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Contraseña de confirmación'),
+        'password123',
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Completar Admisión'));
+      await tester.pumpAndSettle();
+
+      // Dialog closed and admission finished
+      expect(find.text('Confirmación de Seguridad'), findsNothing);
       expect(find.text('Canal de Admisión Habilitado'), findsOneWidget);
+
+      // Inventory updated with received merchandise
       expect(
         repo.items.any(
           (item) => item.name == 'Aguacate Hass' && item.totalAvailable == 30,

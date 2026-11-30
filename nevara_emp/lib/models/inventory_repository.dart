@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:nevara_emp/models/inventory_item.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Singleton in-memory repository managing store inventory items.
+/// Repository managing store inventory items with Supabase integration (Future: pedir y esperar).
 class InventoryRepository extends ChangeNotifier {
   static final InventoryRepository instance = InventoryRepository._internal();
 
@@ -9,7 +10,10 @@ class InventoryRepository extends ChangeNotifier {
 
   InventoryRepository._internal();
 
-  final List<InventoryItem> _items = [
+  bool isLoading = false;
+  String? lastError;
+
+  List<InventoryItem> _items = [
     const InventoryItem(
       id: 'PROD-001',
       name: 'Manzana Royal Gala',
@@ -76,33 +80,83 @@ class InventoryRepository extends ChangeNotifier {
 
   List<InventoryItem> get items => List.unmodifiable(_items);
 
-  /// Adds a new product to inventory.
-  void addProduct(InventoryItem newItem) {
-    _items.insert(0, newItem);
+  /// Asynchronously loads inventory from Supabase (Future: pedir y esperar).
+  /// Falls back to local memory if table does not exist or connection fails.
+  Future<void> fetchInventory() async {
+    isLoading = true;
+    lastError = null;
     notifyListeners();
+
+    try {
+      // 1. Pedir a Supabase y esperar la respuesta
+      final data = await Supabase.instance.client
+          .from('inventario')
+          .select()
+          .order('id');
+
+      if (data.isNotEmpty) {
+        _items = data.map((row) => InventoryItem.fromMap(row)).toList();
+      }
+    } on PostgrestException catch (e) {
+      lastError = 'Supabase (${e.code}): ${e.message}';
+    } catch (e) {
+      lastError = 'Error de conexión: $e';
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
   }
 
-  /// Decrements stock by 1 unit to manage sales.
-  /// Returns false if there was no stock available to decrement.
-  bool decrementUnit(String id) {
+  /// Adjusts stock for a product by adding or withdrawing [quantity] units.
+  /// Uses Future: updates remote Supabase database and syncs local state.
+  Future<bool> adjustStock({
+    required String id,
+    required int quantity,
+    required bool isAddition,
+  }) async {
+    if (quantity <= 0) return false;
     final index = _items.indexWhere((item) => item.id == id);
     if (index == -1) return false;
 
     final current = _items[index];
-    if (current.totalAvailable <= 0) return false;
-
-    // Deduct from display first, or from warehouse if display is empty
-    int newDisplay = current.onDisplay;
-    int newWarehouse = current.inWarehouse;
-
-    if (newDisplay > 0) {
-      newDisplay -= 1;
-    } else if (newWarehouse > 0) {
-      newWarehouse -= 1;
+    if (!isAddition && quantity > current.totalAvailable) {
+      return false;
     }
 
-    final newTotal = newDisplay + newWarehouse;
+    int newWarehouse = current.inWarehouse;
+    int newDisplay = current.onDisplay;
+
+    if (isAddition) {
+      newWarehouse += quantity;
+    } else {
+      int remaining = quantity;
+      if (newDisplay >= remaining) {
+        newDisplay -= remaining;
+        remaining = 0;
+      } else {
+        remaining -= newDisplay;
+        newDisplay = 0;
+        newWarehouse -= remaining;
+        if (newWarehouse < 0) newWarehouse = 0;
+      }
+    }
+
+    final newTotal = newWarehouse + newDisplay;
     final needsRestock = newTotal <= 20;
+
+    // Intenta persistir en Supabase esperando la promesa
+    try {
+      await Supabase.instance.client.from('inventario').update({
+        'total_disponible': newTotal,
+        'en_bodega': newWarehouse,
+        'en_exhibicion': newDisplay,
+        'necesita_reabastecer': needsRestock,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', id);
+    } catch (e) {
+      // Si la tabla no existe en Supabase o falla red, registramos aviso pero actualizamos local
+      lastError = 'No se pudo sincronizar con Supabase: $e';
+    }
 
     _items[index] = current.copyWith(
       onDisplay: newDisplay,
@@ -115,8 +169,49 @@ class InventoryRepository extends ChangeNotifier {
     return true;
   }
 
-  /// Increments stock by 1 unit (quick replenishment or incoming item).
-  void incrementUnit(String id) {
+  /// Decrements stock by 1 unit to manage sales.
+  Future<bool> decrementUnit(String id) async {
+    final index = _items.indexWhere((item) => item.id == id);
+    if (index == -1) return false;
+
+    final current = _items[index];
+    if (current.totalAvailable <= 0) return false;
+
+    int newDisplay = current.onDisplay;
+    int newWarehouse = current.inWarehouse;
+
+    if (newDisplay > 0) {
+      newDisplay -= 1;
+    } else if (newWarehouse > 0) {
+      newWarehouse -= 1;
+    }
+
+    final newTotal = newDisplay + newWarehouse;
+    final needsRestock = newTotal <= 20;
+
+    try {
+      await Supabase.instance.client.from('inventario').update({
+        'total_disponible': newTotal,
+        'en_bodega': newWarehouse,
+        'en_exhibicion': newDisplay,
+        'necesita_reabastecer': needsRestock,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', id);
+    } catch (_) {}
+
+    _items[index] = current.copyWith(
+      onDisplay: newDisplay,
+      inWarehouse: newWarehouse,
+      totalAvailable: newTotal,
+      needsRestock: needsRestock,
+    );
+
+    notifyListeners();
+    return true;
+  }
+
+  /// Increments stock by 1 unit.
+  Future<void> incrementUnit(String id) async {
     final index = _items.indexWhere((item) => item.id == id);
     if (index == -1) return;
 
@@ -125,18 +220,21 @@ class InventoryRepository extends ChangeNotifier {
     final newTotal = newDisplay + current.inWarehouse;
     final needsRestock = newTotal <= 20;
 
+    try {
+      await Supabase.instance.client.from('inventario').update({
+        'total_disponible': newTotal,
+        'en_exhibicion': newDisplay,
+        'necesita_reabastecer': needsRestock,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', id);
+    } catch (_) {}
+
     _items[index] = current.copyWith(
       onDisplay: newDisplay,
       totalAvailable: newTotal,
       needsRestock: needsRestock,
     );
 
-    notifyListeners();
-  }
-
-  /// Deletes a product from the inventory list.
-  void deleteProduct(String id) {
-    _items.removeWhere((item) => item.id == id);
     notifyListeners();
   }
 
@@ -160,6 +258,14 @@ class InventoryRepository extends ChangeNotifier {
         totalAvailable: newTotal,
         needsRestock: newTotal <= 20,
       );
+
+      try {
+        Supabase.instance.client.from('inventario').update({
+          'total_disponible': newTotal,
+          'en_bodega': newWarehouse,
+          'necesita_reabastecer': newTotal <= 20,
+        }).eq('id', current.id);
+      } catch (_) {}
     } else {
       final newId = 'PROD-00${_items.length + 1}';
       final newItem = InventoryItem(
@@ -174,6 +280,10 @@ class InventoryRepository extends ChangeNotifier {
         needsRestock: false,
       );
       _items.insert(0, newItem);
+
+      try {
+        Supabase.instance.client.from('inventario').insert(newItem.toMap());
+      } catch (_) {}
     }
     notifyListeners();
   }

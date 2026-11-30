@@ -7,6 +7,7 @@ class IncidentReport {
   final String dateTime;
   final String status;
   final String authorizedBy;
+  final String? productName;
 
   const IncidentReport({
     required this.id,
@@ -15,6 +16,7 @@ class IncidentReport {
     required this.affectedQuantity,
     required this.dateTime,
     required this.status,
-    this.authorizedBy = 'carlos.mendoza@nevarafresh.com',
+    this.authorizedBy = 'carlos.mendoza',
+    this.productName,
   });
 }
