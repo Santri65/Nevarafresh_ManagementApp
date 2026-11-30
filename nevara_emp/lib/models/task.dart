@@ -5,7 +5,7 @@ enum TaskFilter { all, missing, inProgress, completed }
 class Task {
   static const String statusMissing = 'Faltante';
   static const String statusInProgress = 'En proceso';
-  static const String statusCompleted = 'Terminado';
+  static const String statusCompleted = 'Completada';
 
   final String id;
   final String description;

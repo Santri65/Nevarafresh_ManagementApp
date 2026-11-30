@@ -42,7 +42,7 @@ class TaskListItem extends StatelessWidget {
   }
 
   String get _displayStatus {
-    if (task.isCompleted) return 'Terminado';
+    if (task.isCompleted) return 'Completada';
     if (task.isInProgress) return 'En proceso';
     return 'Faltante';
   }
@@ -167,7 +167,7 @@ class TaskListItem extends StatelessWidget {
                                 Icon(Icons.check_circle_rounded,
                                     color: activeGreen, size: 16),
                                 SizedBox(width: 8),
-                                Text('Terminado',
+                                Text('Completada',
                                     style: TextStyle(color: primaryTextColor)),
                               ],
                             ),
@@ -211,7 +211,7 @@ class TaskListItem extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     completed && task.closedDate != null
-                        ? 'Terminada: ${task.closedDate}'
+                        ? 'Completada: ${task.closedDate}'
                         : 'Asignada: ${task.assignedDate}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

@@ -225,6 +225,27 @@ class IncidentsPage extends StatelessWidget {
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
+                                  if (item.productName != null) ...[
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.inventory_2_outlined,
+                                          size: 14,
+                                          color: activeGreen,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          'Producto: ${item.productName!} (${item.affectedQuantity > 0 ? "${item.affectedQuantity} afectadas" : "N/A"})',
+                                          style: const TextStyle(
+                                            color: activeGreen,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                   const SizedBox(height: 6),
                                   Text(
                                     item.description,
@@ -249,7 +270,7 @@ class IncidentsPage extends StatelessWidget {
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
-                                            'Por: ${item.authorizedBy}',
+                                            'Registrado por: ${item.authorizedBy}',
                                             style: const TextStyle(
                                               color: secondaryTextColor,
                                               fontSize: 11,

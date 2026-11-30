@@ -4,8 +4,9 @@ import 'package:nevara_emp/pages/tasks_page.dart';
 
 /// Screen for consulting and updating the employee's operational tasks.
 ///
-/// This screen owns the task list and the active filter. [TasksPage] receives
-/// the data and reports every user action back through callbacks.
+/// Implements spec F-03: allows consulting assigned tasks and updating their state
+/// (Faltante, En proceso, Completada). Shows assignment date for pending/in-progress tasks
+/// and completion date when completed. Employees cannot create new tasks.
 class TasksScreen extends StatefulWidget {
   const TasksScreen({super.key});
 
@@ -15,12 +16,6 @@ class TasksScreen extends StatefulWidget {
 
 class _TasksScreenState extends State<TasksScreen> {
   static const Color darkSurface = Color(0xFF1B1F27);
-  static const Color darkCardColor = Color(0xFF21252E);
-  static const Color darkBorderColor = Color(0xFF323744);
-  static const Color primaryTextColor = Color(0xFFF1F5F9);
-  static const Color secondaryTextColor = Color(0xFF94A3B8);
-  static const Color activeGreen = Color(0xFF81C784);
-  static const Color emeraldBrand = Color(0xFF0F8478);
 
   TaskFilter _filter = TaskFilter.all;
 
@@ -84,10 +79,17 @@ class _TasksScreenState extends State<TasksScreen> {
       case TaskFilter.inProgress:
         return 'No tienes tareas en proceso.';
       case TaskFilter.completed:
-        return 'Aún no has terminado tareas.';
+        return 'Aún no has completado tareas.';
       case TaskFilter.all:
         return 'No hay tareas asignadas.';
     }
+  }
+
+  String get _todayDate {
+    final now = DateTime.now();
+    final day = now.day.toString().padLeft(2, '0');
+    final month = now.month.toString().padLeft(2, '0');
+    return '$day/$month/${now.year}';
   }
 
   void _onFilterSelected(TaskFilter filter) {
@@ -109,7 +111,7 @@ class _TasksScreenState extends State<TasksScreen> {
       } else {
         _tasks[index] = _tasks[index].copyWith(
           status: Task.statusCompleted,
-          closedDate: '08/11/2026',
+          closedDate: _todayDate,
         );
       }
     });
@@ -119,190 +121,23 @@ class _TasksScreenState extends State<TasksScreen> {
     final index = _tasks.indexWhere((item) => item.id == task.id);
     if (index == -1) return;
 
+    final isNowCompleted =
+        newStatus == Task.statusCompleted || newStatus == 'Terminado';
+
     setState(() {
       _tasks[index] = _tasks[index].copyWith(
         status: newStatus,
-        closedDate: newStatus == Task.statusCompleted ? '08/11/2026' : null,
-        clearClosedDate: newStatus != Task.statusCompleted,
+        closedDate: isNowCompleted ? _todayDate : null,
+        clearClosedDate: !isNowCompleted,
       );
     });
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Estado de "${task.description}" cambiado a: $newStatus'),
+        content: Text('Estado de "${task.description}" actualizado a: $newStatus'),
         backgroundColor: darkSurface,
         duration: const Duration(seconds: 2),
       ),
-    );
-  }
-
-  void _showNewTaskDialog() {
-    final descController = TextEditingController();
-    String priority = 'Media';
-    String initialStatus = Task.statusMissing;
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dialogContext, setDialogState) {
-            return AlertDialog(
-              backgroundColor: darkSurface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: darkBorderColor),
-              ),
-              title: const Row(
-                children: [
-                  Icon(Icons.add_task_rounded, color: activeGreen),
-                  SizedBox(width: 8),
-                  Text(
-                    'Nueva Tarea Operativa',
-                    style: TextStyle(
-                      color: primaryTextColor,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: descController,
-                      maxLines: 2,
-                      style: const TextStyle(color: primaryTextColor),
-                      decoration: InputDecoration(
-                        labelText: 'Descripción de la tarea',
-                        labelStyle: const TextStyle(color: secondaryTextColor),
-                        hintText: 'ej. Revisar existencias en pasillo 4',
-                        hintStyle: const TextStyle(color: Color(0xFF64748B)),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: darkBorderColor),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: activeGreen),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Prioridad:',
-                      style: TextStyle(color: secondaryTextColor, fontSize: 12),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: darkCardColor,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: darkBorderColor),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: priority,
-                          dropdownColor: darkSurface,
-                          style: const TextStyle(color: primaryTextColor),
-                          items: const [
-                            DropdownMenuItem(value: 'Alta', child: Text('Alta')),
-                            DropdownMenuItem(
-                                value: 'Media', child: Text('Media')),
-                            DropdownMenuItem(value: 'Baja', child: Text('Baja')),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              setDialogState(() => priority = val);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Estado Inicial:',
-                      style: TextStyle(color: secondaryTextColor, fontSize: 12),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: darkCardColor,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: darkBorderColor),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: initialStatus,
-                          dropdownColor: darkSurface,
-                          style: const TextStyle(color: primaryTextColor),
-                          items: const [
-                            DropdownMenuItem(
-                              value: Task.statusMissing,
-                              child: Text('Faltante'),
-                            ),
-                            DropdownMenuItem(
-                              value: Task.statusInProgress,
-                              child: Text('En proceso'),
-                            ),
-                            DropdownMenuItem(
-                              value: Task.statusCompleted,
-                              child: Text('Terminado'),
-                            ),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              setDialogState(() => initialStatus = val);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Cancelar',
-                      style: TextStyle(color: secondaryTextColor)),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    if (descController.text.trim().isNotEmpty) {
-                      setState(() {
-                        _tasks.insert(
-                          0,
-                          Task(
-                            id: 'TAR-00${_tasks.length + 1}',
-                            description: descController.text.trim(),
-                            priority: priority,
-                            status: initialStatus,
-                            assignedDate: '08/11/2026',
-                            closedDate: initialStatus == Task.statusCompleted
-                                ? '08/11/2026'
-                                : null,
-                          ),
-                        );
-                      });
-                      Navigator.pop(ctx);
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: emeraldBrand,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: const Text('Crear Tarea'),
-                ),
-              ],
-            );
-          },
-        );
-      },
     );
   }
 
@@ -315,7 +150,6 @@ class _TasksScreenState extends State<TasksScreen> {
       onFilterSelected: _onFilterSelected,
       onToggleTask: _toggleTask,
       onStatusChanged: _updateTaskStatus,
-      onNewTask: _showNewTaskDialog,
     );
   }
 }

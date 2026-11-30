@@ -21,6 +21,7 @@ class AdmissionShipment {
   final String status; // 'Pendiente', 'En proceso', 'Completada'
   final String? assignedEmployeeEmail;
   final String? assignedEmployeeName;
+  final String? assignedEmployeeNickname;
   final List<AdmissionProduct> items;
   final String? observations;
   final String? completedAt;
@@ -32,6 +33,7 @@ class AdmissionShipment {
     required this.status,
     this.assignedEmployeeEmail,
     this.assignedEmployeeName,
+    this.assignedEmployeeNickname,
     required this.items,
     this.observations,
     this.completedAt,
@@ -44,6 +46,7 @@ class AdmissionShipment {
     String? status,
     String? assignedEmployeeEmail,
     String? assignedEmployeeName,
+    String? assignedEmployeeNickname,
     List<AdmissionProduct>? items,
     String? observations,
     String? completedAt,
@@ -61,6 +64,9 @@ class AdmissionShipment {
       assignedEmployeeName: clearAssignment
           ? null
           : (assignedEmployeeName ?? this.assignedEmployeeName),
+      assignedEmployeeNickname: clearAssignment
+          ? null
+          : (assignedEmployeeNickname ?? this.assignedEmployeeNickname),
       items: items ?? this.items,
       observations: clearObservations
           ? null
